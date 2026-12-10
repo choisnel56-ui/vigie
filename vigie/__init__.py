@@ -1,3 +1,3 @@
 """Vigie, navigateur web axé sur la vie privée."""
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"

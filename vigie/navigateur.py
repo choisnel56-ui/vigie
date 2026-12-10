@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QLabel, 
                                QMainWindow, QMenu, QMessageBox, QProgressDialog, QTabWidget,
                                QToolButton, QVBoxLayout, QWidget)
 
-from . import blocage, miseajour, traduction
+from . import blocage, compat, miseajour, traduction
 from .reglages import CACHE_DIR, CONFIG_DIR, DATA_DIR, DNS_SERVERS, PROFILE_DIR, Settings
 
 from . import __version__ as VERSION
@@ -81,7 +81,7 @@ def register_scheme():
 def user_agent():
     major = qWebEngineChromiumVersion().split(".")[0]
     # Identité courante de Chrome : ne trahit ni Qt ni Vigie (moins d'empreinte numérique).
-    return (f"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    return (f"Mozilla/5.0 ({compat.platform_token()}) AppleWebKit/537.36 (KHTML, like Gecko) "
             f"Chrome/{major}.0.0.0 Safari/537.36")
 
 
@@ -252,9 +252,9 @@ class MainWindow(QMainWindow):
 
     def _install_scripts(self, profile):
         scripts = profile.scripts()
-        for old in scripts.find("vigie-gpc") + scripts.find("vigie-youtube"):
+        for old in scripts.find("vigie-gpc") + scripts.find("vigie-youtube") + scripts.find("vigie-google"):
             scripts.remove(old)
-        defs = []
+        defs = [("vigie-google", compat.firefox_script())]   # connexion Google (voir compat.py)
         if self.settings.send_gpc:
             defs.append(("vigie-gpc", GPC_SCRIPT))
         if self.settings.block_youtube_ads:
@@ -681,6 +681,13 @@ class MainWindow(QMainWindow):
                     QTimer.singleShot(0, lambda: tab.setUrl(QUrl(target)))
                 return False
             return True
+        NT = QWebEnginePage.NavigationType
+        if (is_main and is_web(url) and nav_type in (NT.NavigationTypeLinkClicked, NT.NavigationTypeFormSubmitted)
+                and tab.history().currentItem().url().scheme() == "vigie"):
+            # Recherche ou lien depuis une page interne : les pages internes n'ont pas accès au
+            # réseau (sécurité), c'est donc Vigie qui ouvre le site, comme depuis la barre d'adresse.
+            QTimer.singleShot(0, lambda: tab.setUrl(url))
+            return False
         if url.scheme() in ("file", "view-source") and \
                 nav_type != QWebEnginePage.NavigationType.NavigationTypeTyped:
             return False   # un site ne peut pas ouvrir les fichiers de l'ordinateur

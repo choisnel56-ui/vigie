@@ -5,6 +5,7 @@ import urllib.request
 
 from PySide6.QtWebEngineCore import QWebEngineUrlRequestInterceptor
 
+from . import compat
 from .reglages import BLOCKLIST_FILE, DATA_DIR
 
 REMOTE_URL = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
@@ -144,6 +145,11 @@ class Interceptor(QWebEngineUrlRequestInterceptor):
         host = url.host()
         if not host:
             return
+        if compat.is_google_login(host):
+            # Google refuse les moteurs « intégrés » : identité Firefox sur sa page de connexion.
+            info.setHttpHeader(b"User-Agent", compat.firefox_ua().encode())
+            for h in (b"Sec-CH-UA", b"Sec-CH-UA-Mobile", b"Sec-CH-UA-Platform"):
+                info.setHttpHeader(h, b"")
         if s.block_youtube_ads:
             pq = url.path() + ("?" + url.query() if url.hasQuery() else "")
             if is_youtube_ad(host, pq):
