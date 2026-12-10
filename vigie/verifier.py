@@ -49,7 +49,7 @@ def _run(check):
 
     from . import __version__, blocage, navigateur as N, traduction
 
-    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = " ".join(N.CHROMIUM_FLAGS + ["--disable-gpu"])
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = N.chromium_flags(["--disable-gpu"])
     N.register_scheme()
     app = QApplication.instance() or QApplication([sys.argv[0]])
     for name in ("question", "information", "warning"):   # aucune fenêtre bloquante

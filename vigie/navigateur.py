@@ -51,6 +51,26 @@ CHROMIUM_FLAGS = [
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",  # WebRTC ne révèle pas l'IP locale
     "--disable-background-networking",
 ]
+# Fonctions Chromium désactivées. WebRtcHideLocalIpsWithMdns ouvre un répondeur mDNS
+# (UDP 5353) sur toutes les cartes réseau, ce qui déclenche le pare-feu de Windows. Il ne
+# sert qu'à remplacer l'IP locale par un nom en .local, or Vigie ne publie déjà aucune IP
+# locale (disable_non_proxied_udp, WebRTCPublicInterfacesOnly).
+CHROMIUM_DISABLED_FEATURES = ["WebRtcHideLocalIpsWithMdns"]
+
+
+def chromium_flags(extra=()):
+    """Options Chromium de Vigie, plus celles données en extra (ex. variable d'environnement).
+
+    Chromium ne retient qu'un seul --disable-features : les listes sont donc fusionnées.
+    """
+    features = list(CHROMIUM_DISABLED_FEATURES)
+    flags = []
+    for f in [*CHROMIUM_FLAGS, *extra]:
+        if f.startswith("--disable-features="):
+            features += [x for x in f.split("=", 1)[1].split(",") if x and x not in features]
+        else:
+            flags.append(f)
+    return " ".join(flags + ["--disable-features=" + ",".join(features)])
 
 GPC_SCRIPT = ("try{Object.defineProperty(Navigator.prototype,'globalPrivacyControl',"
               "{get:()=>true,configurable:true});}catch(e){}")
@@ -1486,8 +1506,8 @@ def main():
         from .verifier import run
         i = sys.argv.index("--verifier")
         return run(sys.argv[i + 1] if len(sys.argv) > i + 1 else None)
-    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = " ".join(
-        CHROMIUM_FLAGS + os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "").split())
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = chromium_flags(
+        os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "").split())
     register_scheme()
     for d in (CONFIG_DIR, DATA_DIR, CACHE_DIR):   # cookies, historique : lisibles par vous seul
         os.makedirs(d, exist_ok=True)
