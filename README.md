@@ -5,6 +5,10 @@ aucun compte, aucune télémétrie, aucun service Google ou Microsoft.
 
 ![Vigie sous Windows](docs/screenshots/vigie.png)
 
+Sur une page en anglais : le bouton **Traduire** apparaît, et le bouclier compte les traqueurs bloqués (ici 8).
+
+![Vigie sur un site en anglais](docs/screenshots/vigie-site.png)
+
 ## Protections
 
 - **HTTPS uniquement** : les adresses en `http://` passent en `https://`. Si un site n'a pas
