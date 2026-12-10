@@ -3,6 +3,8 @@
 Navigateur web pour Linux et Windows axé sur la vie privée. Tout fonctionne sur votre ordinateur :
 aucun compte, aucune télémétrie, aucun service Google ou Microsoft.
 
+![Vigie sous Windows](docs/screenshots/vigie.png)
+
 ## Protections
 
 - **HTTPS uniquement** : les adresses en `http://` passent en `https://`. Si un site n'a pas
