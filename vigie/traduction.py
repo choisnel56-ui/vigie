@@ -49,6 +49,9 @@ def model_installed():
         os.path.exists(os.path.join(MODEL_DIR, "sentencepiece.model"))
 
 
+MAX_DOWNLOAD = 150 * 1024 * 1024   # le modèle fait 65 Mo
+
+
 def install_model(progress=None, cancelled=lambda: False):
     """Télécharge le modèle, vérifie son empreinte SHA-256 et l'installe."""
     os.makedirs(MODELS_DIR, exist_ok=True)
@@ -69,6 +72,8 @@ def install_model(progress=None, cancelled=lambda: False):
                 fh.write(chunk)
                 sha.update(chunk)
                 done += len(chunk)
+                if done > MAX_DOWNLOAD:
+                    raise ValueError("Le fichier reçu est anormalement gros : téléchargement arrêté.")
                 if progress:
                     progress(done, total)
         if sha.hexdigest() != MODEL_SHA256:

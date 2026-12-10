@@ -85,12 +85,18 @@ def is_blocked(host):
             return False
 
 
+MAX_DOWNLOAD = 40 * 1024 * 1024   # la liste fait environ 4 Mo
+
+
 def download():
     """Télécharge la liste complète (~150 000 domaines). Renvoie le nombre de domaines."""
     global _domains
     req = urllib.request.Request(REMOTE_URL, headers={"User-Agent": "Vigie/1.0"})
     with urllib.request.urlopen(req, timeout=60) as resp:
-        text = resp.read().decode("utf-8", "replace")
+        data = resp.read(MAX_DOWNLOAD + 1)
+    if len(data) > MAX_DOWNLOAD:
+        raise ValueError("La liste reçue est anormalement grosse.")
+    text = data.decode("utf-8", "replace")
     parsed = parse(text.splitlines())
     if len(parsed) < 1000:
         raise ValueError("La liste reçue semble incomplète.")

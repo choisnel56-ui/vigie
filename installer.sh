@@ -6,7 +6,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 echo "→ Environnement Python (environ 400 Mo, une seule fois)…"
 python3 -m venv "$DIR/.venv"
 "$DIR/.venv/bin/pip" install --quiet --upgrade pip
-"$DIR/.venv/bin/pip" install --quiet -r "$DIR/requirements.txt"
+"$DIR/.venv/bin/pip" install --quiet --upgrade -r "$DIR/requirements.txt"
 chmod +x "$DIR/lancer-vigie"
 
 echo "→ Icône et entrée du menu…"

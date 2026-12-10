@@ -39,6 +39,12 @@ aussi. Le bouton **Original** rétablit le texte d'origine.
 Vigie apparaît ensuite dans le menu des applications. Il est aussi possible de le lancer
 directement avec `./lancer-vigie [adresse]`.
 
+## Mises à jour de sécurité
+
+Le moteur web (Chromium, via Qt WebEngine) reçoit régulièrement des correctifs de sécurité.
+Relancez `./installer.sh` environ une fois par mois : il met le moteur à jour sans toucher à vos
+réglages ni à vos données.
+
 ## Raccourcis
 
 | Touche | Action |

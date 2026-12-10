@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QLabel, 
                                QToolButton, QVBoxLayout, QWidget)
 
 from . import blocage, traduction
-from .reglages import CACHE_DIR, DNS_SERVERS, PROFILE_DIR, Settings
+from .reglages import CACHE_DIR, CONFIG_DIR, DATA_DIR, DNS_SERVERS, PROFILE_DIR, Settings
 
 APP = "Vigie"
 VERSION = "1.0.0"
@@ -665,6 +665,9 @@ class MainWindow(QMainWindow):
                     QTimer.singleShot(0, lambda: tab.setUrl(QUrl(target)))
                 return False
             return True
+        if url.scheme() in ("file", "view-source") and \
+                nav_type != QWebEnginePage.NavigationType.NavigationTypeTyped:
+            return False   # un site ne peut pas ouvrir les fichiers de l'ordinateur
         if (url.scheme() == "http" and self.settings.https_only
                 and url.host().lower() not in LOCAL_HOSTS
                 and url.host().lower() not in self.http_allowed):
@@ -729,8 +732,10 @@ class MainWindow(QMainWindow):
     def _on_permission(self, perm):
         T = QWebEnginePermission.PermissionType
         ptype = perm.permissionType()
-        if ptype in (T.LocalFontsAccess, T.Unsupported):
-            perm.deny()       # sert surtout à établir une « empreinte » de l'ordinateur
+        if ptype in (T.LocalFontsAccess, T.Unsupported, T.Notifications):
+            # Polices : servent surtout à établir une « empreinte » de l'ordinateur.
+            # Notifications : Vigie ne les affiche pas ; les sites s'en servent pour relancer.
+            perm.deny()
             return
         origin = perm.origin().toString()
         key = (origin, ptype)
@@ -1304,7 +1309,12 @@ def _dark_palette(app):
 
 def _single_instance(urls, private):
     """Si Vigie tourne déjà, lui confier les adresses et quitter (un seul profil à la fois)."""
-    name = f"vigie-{os.getuid() if hasattr(os, 'getuid') else 'x'}"
+    # Dans le dossier d'exécution privé de l'utilisateur (/run/user/…, droits 700) et non
+    # dans /tmp, où un autre compte pourrait se faire passer pour Vigie et lire les adresses.
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if not runtime or not os.path.isdir(runtime) or os.stat(runtime).st_uid != os.getuid():
+        runtime = DATA_DIR
+    name = os.path.join(runtime, "vigie.sock")
     sock = QLocalSocket()
     sock.connectToServer(name)
     if sock.waitForConnected(300):
@@ -1314,6 +1324,7 @@ def _single_instance(urls, private):
         return None
     QLocalServer.removeServer(name)
     server = QLocalServer()
+    server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
     server.listen(name)
     return server
 
@@ -1322,6 +1333,9 @@ def main():
     os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = " ".join(
         CHROMIUM_FLAGS + os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "").split())
     register_scheme()
+    for d in (CONFIG_DIR, DATA_DIR, CACHE_DIR):   # cookies, historique : lisibles par vous seul
+        os.makedirs(d, exist_ok=True)
+        os.chmod(d, 0o700)
     settings = Settings.load()
     if settings.clear_data_on_exit and os.path.isdir(PROFILE_DIR):
         # Filet de sécurité : on repart d'un profil vierge si la fermeture précédente
