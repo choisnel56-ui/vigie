@@ -1,6 +1,6 @@
 # Vigie
 
-Navigateur web pour Linux axé sur la vie privée. Tout fonctionne sur votre ordinateur :
+Navigateur web pour Linux et Windows axé sur la vie privée. Tout fonctionne sur votre ordinateur :
 aucun compte, aucune télémétrie, aucun service Google ou Microsoft.
 
 ## Protections
@@ -30,7 +30,17 @@ internet. Au premier usage, Vigie demande l'accord pour télécharger le modèle
 (65 Mo, une seule fois). Une fois une page traduite, les pages suivantes du même site le sont
 aussi. Le bouton **Original** rétablit le texte d'origine.
 
-## Installation
+## Installation sous Windows 10 ou 11
+
+Téléchargez `Vigie-Installation-x.y.z.exe` dans la page **Releases** du dépôt, puis lancez-le.
+Aucun droit administrateur n'est nécessaire. L'installateur n'est pas signé numériquement, donc
+Windows SmartScreen peut afficher un avertissement : cliquez sur « Informations complémentaires »,
+puis sur « Exécuter quand même ».
+
+Sous Windows, le bouton de mise à jour installe les nouvelles versions publiées dans les
+Releases, après avoir vérifié leur empreinte SHA-256. Le moteur web est fourni avec chaque version.
+
+## Installation sous Linux
 
 ```sh
 ./installer.sh
@@ -65,8 +75,8 @@ installé sans votre clic.
 
 ## Fichiers
 
-- Réglages : `~/.config/vigie/reglages.json`
-- Profil (cookies, cache) : `~/.local/share/vigie` et `~/.cache/vigie`
+- Réglages : `~/.config/vigie/reglages.json` (Windows : `%APPDATA%\Vigie`)
+- Profil (cookies, cache) : `~/.local/share/vigie` et `~/.cache/vigie` (Windows : `%LOCALAPPDATA%\Vigie`)
 - Pages enregistrées : `~/Documents/Pages enregistrées (Vigie)`
 - Téléchargements : dossier Téléchargements
 

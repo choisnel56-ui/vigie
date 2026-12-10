@@ -1,17 +1,30 @@
 """Mises à jour de Vigie : moteur web (Chromium via PySide6), traduction, liste de blocage.
 
-La vérification interroge le dépôt officiel des paquets Python (pypi.org) avec pip, en mode
-« essai à blanc » : rien n'est installé tant que l'utilisateur n'a pas cliqué sur le bouton.
+Deux façons d'être installé, deux façons de se mettre à jour :
+- depuis les sources (Linux) : le code par Git, les composants par pip (pypi.org), en mode
+  « essai à blanc » pour la vérification ;
+- programme Windows (Vigie.exe) : nouvelle version publiée dans les « Releases » du dépôt GitHub,
+  téléchargée, vérifiée (empreinte SHA-256) puis installée en silence.
+Rien n'est installé tant que l'utilisateur n'a pas cliqué sur le bouton.
 """
 
+import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
+import tempfile
 import time
+import urllib.error
+import urllib.request
 
-from . import blocage
+from . import __version__, blocage
 from .reglages import BLOCKLIST_FILE
+
+FROZEN = getattr(sys, "frozen", False)      # programme Windows fabriqué par PyInstaller
+REPO = "choisnel56-ui/vigie"
+MAX_INSTALLER = 600 * 1024 * 1024
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REQUIREMENTS = os.path.join(ROOT, "requirements.txt")
@@ -65,9 +78,70 @@ def blocklist_stale():
         return True  # jamais téléchargée
 
 
+def _vtuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3]) or (0,)
+
+
+def check_release():
+    """Dernière version publiée sur GitHub si elle est plus récente, sinon None.
+    None aussi si le dépôt n'est pas public ou si le fichier n'a pas d'empreinte vérifiable."""
+    req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
+                                 headers={"User-Agent": "Vigie", "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read(2 * 1024 * 1024))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:      # dépôt privé ou aucune version publiée
+            return None
+        raise
+    tag = data.get("tag_name", "")
+    if _vtuple(tag) <= _vtuple(__version__):
+        return None
+    for asset in data.get("assets", []):
+        name, url = asset.get("name", ""), asset.get("browser_download_url", "")
+        digest = asset.get("digest") or ""
+        if (name.startswith("Vigie-Installation-") and name.endswith(".exe")
+                and digest.startswith("sha256:") and url.startswith(f"https://github.com/{REPO}/")):
+            return {"version": tag.lstrip("vV"), "nom": name, "url": url,
+                    "sha256": digest[7:].lower(), "taille": asset.get("size", 0)}
+    return None
+
+
+def download_installer(rel, progress=None):
+    """Télécharge l'installateur et vérifie son empreinte SHA-256. Renvoie son chemin."""
+    if rel.get("taille", 0) > MAX_INSTALLER:
+        raise ValueError("Le fichier annoncé est anormalement gros.")
+    folder = os.path.join(tempfile.gettempdir(), "Vigie-mise-a-jour")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, os.path.basename(rel["nom"]))
+    sha, done = hashlib.sha256(), 0
+    req = urllib.request.Request(rel["url"], headers={"User-Agent": "Vigie"})
+    with urllib.request.urlopen(req, timeout=60) as resp, open(path, "wb") as fh:
+        while chunk := resp.read(256 * 1024):
+            done += len(chunk)
+            if done > MAX_INSTALLER:
+                raise ValueError("Le fichier reçu est anormalement gros.")
+            sha.update(chunk)
+            fh.write(chunk)
+            if progress and rel.get("taille"):
+                progress(done, rel["taille"])
+    if sha.hexdigest() != rel["sha256"]:
+        os.remove(path)
+        raise ValueError("Le fichier reçu ne correspond pas à la version publiée "
+                         "(empreinte différente) : il a été supprimé.")
+    return path
+
+
+def run_installer(path):
+    """Installation silencieuse ; l'installateur rouvre Vigie à la fin."""
+    subprocess.Popen([path, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/RELANCER"])
+
+
 def check():
-    """Renvoie {"code": n, "paquets": [(nom, ancienne, nouvelle)], "liste": bool}.
+    """Renvoie {"code": n, "paquets": [(nom, ancienne, nouvelle)], "liste": bool, "version": dict|None}.
     Lève une erreur si hors ligne."""
+    if FROZEN:
+        return {"code": 0, "paquets": [], "liste": blocklist_stale(), "version": check_release()}
     code = code_behind()
     _ensure_pip()
     r = _pip("install", "--upgrade", "--dry-run", "--quiet", "--report", "-", "-r", REQUIREMENTS,
@@ -91,6 +165,8 @@ def check():
 
 def describe(result):
     lines = []
+    if result.get("version"):
+        lines.append(f"• Vigie : {__version__} → {result['version']['version']}")
     if result.get("code"):
         lines.append(f"• Vigie : nouvelle version ({result['code']} modification(s))")
     for name, old, new in result.get("paquets", []):
@@ -101,12 +177,18 @@ def describe(result):
 
 
 def available(result):
-    return bool(result and (result.get("code") or result.get("paquets") or result.get("liste")))
+    return bool(result and (result.get("version") or result.get("code") or result.get("paquets")
+                            or result.get("liste")))
 
 
 def apply(result):
-    """Installe les mises à jour. Renvoie un texte de compte rendu ; lève une erreur en cas d'échec."""
+    """Installe les mises à jour. Renvoie un texte de compte rendu ; lève une erreur en cas d'échec.
+    Pour le programme Windows, télécharge l'installateur dans result["installateur"] : c'est la
+    fenêtre qui le lance, juste avant de se fermer."""
     done = []
+    if result.get("version"):
+        result["installateur"] = download_installer(result["version"])
+        done.append(f"Vigie {result['version']['version']} téléchargé et vérifié")
     if result.get("code"):
         r = _git("pull", "--ff-only", "--quiet")
         if r.returncode != 0:

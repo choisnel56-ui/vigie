@@ -1,12 +1,20 @@
-"""Réglages de Vigie, enregistrés dans ~/.config/vigie/reglages.json."""
+"""Réglages de Vigie, enregistrés dans ~/.config/vigie/reglages.json (Linux)
+ou %APPDATA%\\Vigie\\reglages.json (Windows)."""
 
 import json
 import os
 from dataclasses import asdict, dataclass, field, fields
 
-CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "vigie")
-DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "vigie")
-CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "vigie")
+if os.name == "nt":
+    _ROAMING = os.environ.get("APPDATA") or os.path.expanduser(r"~\AppData\Roaming")
+    _LOCAL = os.environ.get("LOCALAPPDATA") or os.path.expanduser(r"~\AppData\Local")
+    CONFIG_DIR = os.path.join(_ROAMING, "Vigie")
+    DATA_DIR = os.path.join(_LOCAL, "Vigie")
+    CACHE_DIR = os.path.join(_LOCAL, "Vigie", "Cache")
+else:
+    CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "vigie")
+    DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "vigie")
+    CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "vigie")
 PROFILE_DIR = os.path.join(DATA_DIR, "profil")
 BLOCKLIST_FILE = os.path.join(DATA_DIR, "liste-de-blocage.txt")
 MODELS_DIR = os.path.join(DATA_DIR, "traduction")

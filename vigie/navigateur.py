@@ -30,8 +30,9 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QLabel, 
 from . import blocage, miseajour, traduction
 from .reglages import CACHE_DIR, CONFIG_DIR, DATA_DIR, DNS_SERVERS, PROFILE_DIR, Settings
 
+from . import __version__ as VERSION
+
 APP = "Vigie"
-VERSION = "1.0.0"
 PKG = os.path.dirname(os.path.abspath(__file__))
 SCHEME = b"vigie"
 ORIGIN = "vigie://interne/"
@@ -1250,11 +1251,18 @@ class MainWindow(QMainWindow):
             self._show_update_state()
             QMessageBox.warning(self, APP, str(outcome))
             return
+        installer = self.settings.pending_update.get("installateur")
         engine = bool(self.settings.pending_update.get("paquets") or self.settings.pending_update.get("code"))
         self.settings.pending_update = {}
         self.settings.last_update_check = time.time()
         self.settings.save()
         self._show_update_state()
+        if installer:
+            QMessageBox.information(self, f"{APP} — Mise à jour",
+                                    f"{outcome}.\n\nVigie va se fermer, s'installer, puis se rouvrir tout seul.")
+            miseajour.run_installer(installer)
+            self.close()
+            return
         if not engine:
             QMessageBox.information(self, APP, f"Mise à jour terminée : {outcome}.")
             return
@@ -1334,7 +1342,7 @@ class MainWindow(QMainWindow):
     def show_about(self):
         QMessageBox.about(
             self, f"À propos de {APP}",
-            f"<h3>{APP} {VERSION}</h3><p>Navigateur web axé sur la vie privée, pour Linux.</p>"
+            f"<h3>{APP} {VERSION}</h3><p>Navigateur web axé sur la vie privée, pour Linux et Windows.</p>"
             f"<p>Moteur : Chromium {qWebEngineChromiumVersion()} (Qt WebEngine), sans service Google.<br>"
             "Traduction : modèle OPUS-MT (Helsinki-NLP, CC-BY 4.0) exécuté sur l'ordinateur.<br>"
             "Liste de blocage : StevenBlack/hosts.</p><p>Licence MIT.</p>")
@@ -1444,10 +1452,14 @@ def _single_instance(urls, private):
     """Si Vigie tourne déjà, lui confier les adresses et quitter (un seul profil à la fois)."""
     # Dans le dossier d'exécution privé de l'utilisateur (/run/user/…, droits 700) et non
     # dans /tmp, où un autre compte pourrait se faire passer pour Vigie et lire les adresses.
-    runtime = os.environ.get("XDG_RUNTIME_DIR")
-    if not runtime or not os.path.isdir(runtime) or os.stat(runtime).st_uid != os.getuid():
-        runtime = DATA_DIR
-    name = os.path.join(runtime, "vigie.sock")
+    if os.name == "nt":
+        # Windows : canal nommé propre à la session, réservé à l'utilisateur (UserAccessOption).
+        name = "vigie-" + re.sub(r"\W", "_", os.environ.get("USERNAME", "utilisateur"))
+    else:
+        runtime = os.environ.get("XDG_RUNTIME_DIR")
+        if not runtime or not os.path.isdir(runtime) or os.stat(runtime).st_uid != os.getuid():
+            runtime = DATA_DIR
+        name = os.path.join(runtime, "vigie.sock")
     sock = QLocalSocket()
     sock.connectToServer(name)
     if sock.waitForConnected(300):
@@ -1463,6 +1475,10 @@ def _single_instance(urls, private):
 
 
 def main():
+    if "--verifier" in sys.argv[1:]:
+        from .verifier import run
+        i = sys.argv.index("--verifier")
+        return run(sys.argv[i + 1] if len(sys.argv) > i + 1 else None)
     os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = " ".join(
         CHROMIUM_FLAGS + os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "").split())
     register_scheme()
@@ -1476,6 +1492,13 @@ def main():
         shutil.rmtree(PROFILE_DIR, ignore_errors=True)
         shutil.rmtree(os.path.join(CACHE_DIR, "cache"), ignore_errors=True)
 
+    if os.name == "nt":
+        # Windows : la barre des tâches regroupe les fenêtres sous l'icône de Vigie.
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("choisnel56.Vigie")
+        except Exception:
+            pass
     app = QApplication(sys.argv)
     app.setApplicationName(APP)
     app.setApplicationDisplayName(APP)
@@ -1536,5 +1559,9 @@ def main():
         shutil.rmtree(os.path.join(CACHE_DIR, "cache"), ignore_errors=True)
     if restart is not None:
         # Redémarrage après mise à jour : le nouveau processus charge le moteur à jour.
-        os.execv(sys.executable, [sys.executable, "-m", "vigie", *restart])
+        if getattr(sys, "frozen", False):
+            import subprocess
+            subprocess.Popen([sys.executable, *restart])
+        else:
+            os.execv(sys.executable, [sys.executable, "-m", "vigie", *restart])
     return code
