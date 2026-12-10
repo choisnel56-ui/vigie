@@ -1,0 +1,73 @@
+"""Réglages de Vigie, enregistrés dans ~/.config/vigie/reglages.json."""
+
+import json
+import os
+from dataclasses import asdict, dataclass, field, fields
+
+CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "vigie")
+DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "vigie")
+CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "vigie")
+PROFILE_DIR = os.path.join(DATA_DIR, "profil")
+BLOCKLIST_FILE = os.path.join(DATA_DIR, "liste-de-blocage.txt")
+MODELS_DIR = os.path.join(DATA_DIR, "traduction")
+SETTINGS_FILE = os.path.join(CONFIG_DIR, "reglages.json")
+
+# Serveurs DNS chiffrés proposés (DNS-over-HTTPS).
+DNS_SERVERS = {
+    "adguard": ("AdGuard DNS (bloque aussi publicités et traqueurs)",
+                "https://dns.adguard-dns.com/dns-query"),
+    "quad9": ("Quad9 (fondation suisse à but non lucratif, bloque les sites malveillants)",
+              "https://dns.quad9.net/dns-query"),
+    "mullvad": ("Mullvad DNS (bloque publicités et traqueurs)",
+                "https://adblock.dns.mullvad.net/dns-query"),
+}
+
+SEARCH_URL = "https://duckduckgo.com/?q="
+
+
+@dataclass
+class Settings:
+    https_only: bool = True
+    block_trackers: bool = True
+    block_third_party_cookies: bool = True
+    block_youtube_ads: bool = True
+    send_gpc: bool = True
+    secure_dns: bool = True
+    dns_server: str = "adguard"
+    custom_dns_url: str = ""          # ex. un AdGuard Home sur le réseau local
+    offer_translation: bool = True
+    clear_data_on_exit: bool = True
+    search_url: str = SEARCH_URL
+    startup_pages: list = field(default_factory=list)
+    # Certificats non reconnus acceptés malgré tout : "hôte:port" -> empreinte SHA-256
+    pinned_certificates: dict = field(default_factory=dict)
+
+    @classmethod
+    def load(cls):
+        try:
+            with open(SETTINGS_FILE, encoding="utf-8") as fh:
+                data = json.load(fh)
+            known = {f.name for f in fields(cls)}
+            return cls(**{k: v for k, v in data.items() if k in known})
+        except (OSError, ValueError, TypeError):
+            return cls()  # absent ou abîmé : valeurs par défaut
+
+    def save(self):
+        try:
+            os.makedirs(CONFIG_DIR, exist_ok=True)
+            tmp = SETTINGS_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(asdict(self), fh, indent=2, ensure_ascii=False)
+            os.replace(tmp, SETTINGS_FILE)
+        except OSError:
+            pass
+
+    def dns_url(self):
+        if self.dns_server == "perso" and self.custom_dns_url.startswith("https://"):
+            return self.custom_dns_url
+        return DNS_SERVERS.get(self.dns_server, DNS_SERVERS["adguard"])[1]
+
+    def dns_label(self):
+        if self.dns_server == "perso" and self.custom_dns_url.startswith("https://"):
+            return f"serveur personnel ({self.custom_dns_url})"
+        return DNS_SERVERS.get(self.dns_server, DNS_SERVERS["adguard"])[0].split(" (")[0]

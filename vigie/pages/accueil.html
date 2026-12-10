@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; form-action https://duckduckgo.com">
+<title>Nouvel onglet</title>
+<link rel="stylesheet" href="commun.css">
+<style>
+  body { background: radial-gradient(ellipse at top, #1F2B38 0%, #1B1E24 60%);
+         display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  h1 { font-size: 44px; letter-spacing: -1px; margin: 0 0 6px; display: flex; align-items: center; gap: 14px; }
+  h1 img { width: 52px; height: 52px; }
+  p.tag { color: #9599A5; margin: 0 0 32px; font-size: 15px; }
+  form { width: min(620px, 86vw); }
+  input { width: 100%; box-sizing: border-box; padding: 14px 22px; font-size: 16px; border-radius: 28px;
+          border: 1px solid #363B46; background: #15171C; color: #E6E8EE; outline: none; caret-color: #5AA9E6; }
+  input:focus { border-color: #5AA9E6; }
+  input::placeholder { color: #868B97; }
+  ul { list-style: none; padding: 0; margin: 40px 0 0; display: flex; flex-wrap: wrap; gap: 10px;
+       justify-content: center; max-width: 760px; }
+  li { background: #262A33; border-radius: 16px; padding: 6px 14px; font-size: 13px; color: #C5C9D3; }
+  li::before { content: "✓ "; color: #5AA9E6; }
+</style>
+</head>
+<body>
+  <h1><img src="vigie.svg" alt=""> Vigie</h1>
+  <p class="tag">Navigation privée et protégée</p>
+  <form action="https://duckduckgo.com/" method="get">
+    <input name="q" placeholder="Rechercher avec DuckDuckGo" autocomplete="off" autofocus>
+  </form>
+  <ul>
+    <li>HTTPS uniquement</li>
+    <li>Traqueurs et publicités bloqués</li>
+    <li>DNS chiffré</li>
+    <li>Aucune donnée envoyée à Google ni à Microsoft</li>
+    <li>Traduction sur votre ordinateur</li>
+    <li>Données effacées à la fermeture</li>
+  </ul>
+</body>
+</html>

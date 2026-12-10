@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Site non sécurisé</title>
+<link rel="stylesheet" href="commun.css">
+<style>h1::before { content: "⚠ "; color: #F0645A; }</style>
+</head>
+<body class="centre">
+<main>
+  <h1>Ce site n'offre pas de connexion sécurisée</h1>
+  <p>Vigie a essayé d'ouvrir <code id="url"></code> en HTTPS, sans succès.</p>
+  <p>Sans HTTPS, ce que vous voyez et envoyez sur ce site (mots de passe, formulaires) peut être lu ou modifié par un tiers sur le réseau, par exemple sur un Wi-Fi public.</p>
+  <div class="actions">
+    <a class="btn primary" id="back" href="accueil.html">Retour à l'accueil</a>
+    <a class="btn danger" id="continue" href="#">Continuer en HTTP (non sécurisé)</a>
+  </div>
+</main>
+<script>
+  const target = new URLSearchParams(location.search).get('url') || '';
+  document.getElementById('url').textContent = target;
+  const cont = document.getElementById('continue');
+  if (target.startsWith('http://')) cont.href = 'autoriser-http?url=' + encodeURIComponent(target);
+  else cont.remove();
+</script>
+</body>
+</html>

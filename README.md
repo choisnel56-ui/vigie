@@ -1,0 +1,62 @@
+# Vigie
+
+Navigateur web pour Linux axé sur la vie privée. Tout fonctionne sur votre ordinateur :
+aucun compte, aucune télémétrie, aucun service Google ou Microsoft.
+
+## Protections
+
+- **HTTPS uniquement** : les adresses en `http://` passent en `https://`. Si un site n'a pas
+  de version chiffrée, Vigie affiche un avertissement au lieu de basculer en clair.
+- **Certificats invalides bloqués** (expiré, mauvais nom, révoqué, non reconnu), avec une page
+  d'explication. Un certificat précis peut être « épinglé » dans `reglages.json`.
+- **Traqueurs et publicités bloqués** : liste intégrée, plus la liste StevenBlack, téléchargeable
+  depuis le menu. Le bouclier indique le nombre d'éléments bloqués sur la page.
+- **Cookies tiers bloqués.**
+- **Publicités YouTube bloquées.**
+- **Signal « Ne pas vendre » (GPC)** envoyé aux sites.
+- **DNS chiffré** (DNS-over-HTTPS) **sans repli** sur le DNS de la box. Serveur au choix :
+  AdGuard, Quad9, Mullvad, ou le vôtre (par exemple un AdGuard Home sur votre réseau).
+- **WebRTC** : votre adresse IP locale n'est pas révélée.
+- **Fenêtres surgissantes bloquées.** Micro, caméra, position et notifications sont toujours
+  demandés. L'accès aux polices de l'ordinateur, qui sert au pistage, est toujours refusé.
+- **Onglets privés** (Ctrl+Maj+N) : rien n'est écrit sur le disque.
+- **Effacement des données à la fermeture**, en option.
+- **Identité banale** : Vigie se présente comme un Chrome ordinaire sous Linux.
+
+## Traduction sur l'ordinateur
+
+Sur une page en anglais, le bouton **Traduire** la traduit en français, sans rien envoyer sur
+internet. Au premier usage, Vigie demande l'accord pour télécharger le modèle de traduction
+(65 Mo, une seule fois). Une fois une page traduite, les pages suivantes du même site le sont
+aussi. Le bouton **Original** rétablit le texte d'origine.
+
+## Installation
+
+```sh
+./installer.sh
+```
+
+Vigie apparaît ensuite dans le menu des applications. Il est aussi possible de le lancer
+directement avec `./lancer-vigie [adresse]`.
+
+## Raccourcis
+
+| Touche | Action |
+|---|---|
+| Ctrl+T / Ctrl+W | Nouvel onglet / fermer l'onglet |
+| Ctrl+Maj+N | Nouvel onglet privé |
+| Ctrl+Maj+T | Rouvrir l'onglet fermé |
+| Ctrl+L, F6 | Barre d'adresse |
+| Ctrl+F | Rechercher dans la page |
+| Ctrl+S / Ctrl+P | Enregistrer la page / en PDF |
+| Ctrl+ + / − / 0 | Zoom |
+| F5, F11, F12 | Actualiser, plein écran, outils de développement |
+
+## Fichiers
+
+- Réglages : `~/.config/vigie/reglages.json`
+- Profil (cookies, cache) : `~/.local/share/vigie` et `~/.cache/vigie`
+- Pages enregistrées : `~/Documents/Pages enregistrées (Vigie)`
+- Téléchargements : dossier Téléchargements
+
+Licence MIT. Voir [TIERS.md](TIERS.md) pour les composants tiers.

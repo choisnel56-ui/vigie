@@ -1,0 +1,3 @@
+PySide6>=6.8
+ctranslate2>=4.0
+sentencepiece>=0.2
