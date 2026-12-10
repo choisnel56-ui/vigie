@@ -41,6 +41,10 @@ class Settings:
     startup_pages: list = field(default_factory=list)
     # Certificats non reconnus acceptés malgré tout : "hôte:port" -> empreinte SHA-256
     pinned_certificates: dict = field(default_factory=dict)
+    # Mises à jour : vérification quotidienne et dernier résultat connu
+    check_updates: bool = True
+    last_update_check: float = 0.0
+    pending_update: dict = field(default_factory=dict)
 
     @classmethod
     def load(cls):

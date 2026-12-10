@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QLabel, 
                                QMainWindow, QMenu, QMessageBox, QProgressDialog, QTabWidget,
                                QToolButton, QVBoxLayout, QWidget)
 
-from . import blocage, traduction
+from . import blocage, miseajour, traduction
 from .reglages import CACHE_DIR, CONFIG_DIR, DATA_DIR, DNS_SERVERS, PROFILE_DIR, Settings
 
 APP = "Vigie"
@@ -168,6 +168,8 @@ class _Signals(QObject):
     model_progress = Signal(int, int)
     model_done = Signal(object)                 # None ou message d'erreur
     blocklist_done = Signal(object)             # nombre ou message d'erreur
+    update_checked = Signal(object, bool)       # résultat (ou message d'erreur), demandé par l'utilisateur
+    update_done = Signal(object)                # compte rendu ou exception
 
 
 # --------------------------------------------------------------------------
@@ -184,6 +186,10 @@ class MainWindow(QMainWindow):
         self.sig = _Signals()
         self.sig.translated.connect(self._on_translated)
         self.sig.blocklist_done.connect(self._on_blocklist_done)
+        self.sig.update_checked.connect(self._on_update_checked)
+        self.sig.update_done.connect(self._on_update_done)
+        self.updating = False
+        self.restart_urls = None
         self.translator = traduction.Translator()
         self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         self._exit_cleanup_done = False
@@ -204,6 +210,11 @@ class MainWindow(QMainWindow):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._update_shield)
         self.timer.start(500)
+
+        self._show_update_state()
+        if self.settings.check_updates and \
+                time.time() - self.settings.last_update_check > miseajour.CHECK_INTERVAL:
+            QTimer.singleShot(15000, lambda: self.check_updates(manual=False))
 
     # ---- profils ----------------------------------------------------------
     def _make_profile(self, private):
@@ -300,6 +311,8 @@ class MainWindow(QMainWindow):
                                self.toggle_translation)
         self.b_translate.setObjectName("traduire")
         self.b_translate.hide()
+        self.b_update = btn("⬆", "Mises à jour", self.on_update_button)
+        self.b_update.setObjectName("maj")
         self.b_shield = btn("🛡 0", "Protection", self.show_protection)
         self.b_shield.setObjectName("bouclier")
         self.b_menu = QToolButton(text="☰", toolTip="Menu", autoRaise=True)
@@ -447,6 +460,8 @@ class MainWindow(QMainWindow):
         toggle("Proposer la traduction en français", "offer_translation", self._refresh_translate_button)
         toggle("Effacer les données à la fermeture", "clear_data_on_exit")
         m.addSeparator()
+        act(m, "Mettre à jour Vigie…", self.on_update_button)
+        toggle("Vérifier les mises à jour chaque jour", "check_updates")
         act(m, "Mettre à jour la liste de blocage", self.update_blocklist)
         act(m, "Effacer les données de navigation maintenant", self.clear_data_now)
         act(m, "Protection : résumé", self.show_protection)
@@ -1142,6 +1157,118 @@ class MainWindow(QMainWindow):
         tab.page().runJavaScript(f"window.__vigieTr && window.__vigieTr.apply({json.dumps(pairs)})",
                                  APP_WORLD, lambda _r: self._translate_round(tab, gen, rounds + 1))
 
+    # ---- mises à jour -----------------------------------------------------
+    def _show_update_state(self):
+        b = self.b_update
+        res = self.settings.pending_update
+        if self.updating:
+            b.setText("⬆ Mise à jour…")
+            b.setToolTip("Installation des mises à jour en cours…")
+            dispo = "encours"
+        elif miseajour.available(res):
+            b.setText("⬆ Mise à jour")
+            b.setToolTip("Mises à jour disponibles — cliquez pour les installer :\n"
+                         + miseajour.describe(res))
+            dispo = "true"
+        else:
+            b.setText("⬆")
+            when = self.settings.last_update_check
+            b.setToolTip("Vigie est à jour" + (time.strftime(" (vérifié le %d/%m à %H:%M)",
+                                                             time.localtime(when)) if when else "")
+                         + " — cliquez pour vérifier maintenant")
+            dispo = "false"
+        b.setProperty("dispo", dispo)
+        b.style().unpolish(b)
+        b.style().polish(b)
+
+    def check_updates(self, manual=True):
+        if self.updating:
+            return
+        if manual:
+            self.status.showMessage("Recherche des mises à jour…")
+
+        def work():
+            try:
+                self.sig.update_checked.emit(miseajour.check(), manual)
+            except Exception as exc:
+                self.sig.update_checked.emit(str(exc), manual)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_update_checked(self, res, manual):
+        self.status.clearMessage()
+        if isinstance(res, str):
+            if manual:
+                QMessageBox.warning(self, APP, "Impossible de vérifier les mises à jour "
+                                    f"(connexion internet ?) :\n{res}")
+            return
+        self.settings.last_update_check = time.time()
+        self.settings.pending_update = res
+        self.settings.save()
+        self._show_update_state()
+        if manual:
+            if miseajour.available(res):
+                self.install_updates()
+            else:
+                QMessageBox.information(self, APP, "Vigie est à jour.")
+
+    def on_update_button(self):
+        if self.updating:
+            return
+        if miseajour.available(self.settings.pending_update):
+            self.install_updates()
+        else:
+            self.check_updates(manual=True)
+
+    def install_updates(self):
+        res = self.settings.pending_update
+        r = QMessageBox.question(
+            self, f"{APP} — Mise à jour",
+            "Mises à jour disponibles :\n\n" + miseajour.describe(res)
+            + "\n\nLes installer maintenant ? Vous pouvez continuer à naviguer pendant "
+            "l'installation (quelques minutes pour le moteur web).",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes)
+        if r != QMessageBox.StandardButton.Yes:
+            return
+        self.updating = True
+        self._show_update_state()
+        self.status.showMessage("Installation des mises à jour…")
+
+        def work():
+            try:
+                self.sig.update_done.emit(miseajour.apply(res))
+            except Exception as exc:
+                self.sig.update_done.emit(exc)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_update_done(self, outcome):
+        self.updating = False
+        self.status.clearMessage()
+        if isinstance(outcome, Exception):
+            self._show_update_state()
+            QMessageBox.warning(self, APP, str(outcome))
+            return
+        engine = bool(self.settings.pending_update.get("paquets") or self.settings.pending_update.get("code"))
+        self.settings.pending_update = {}
+        self.settings.last_update_check = time.time()
+        self.settings.save()
+        self._show_update_state()
+        if not engine:
+            QMessageBox.information(self, APP, f"Mise à jour terminée : {outcome}.")
+            return
+        r = QMessageBox.question(
+            self, f"{APP} — Mise à jour",
+            f"Mise à jour terminée : {outcome}.\n\nRedémarrer Vigie maintenant pour l'appliquer ? "
+            "Les onglets ouverts (hors onglets privés) seront rouverts.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes)
+        if r == QMessageBox.StandardButton.Yes:
+            self.restart_urls = [self.tabs.widget(i).url().toString() for i in range(self.tabs.count())
+                                 if not self.tabs.widget(i).private and is_web(self.tabs.widget(i).url())]
+            self.close()
+
     # ---- protection, données ---------------------------------------------
     def update_blocklist(self):
         self.status.showMessage("Téléchargement de la liste de blocage…")
@@ -1274,6 +1401,12 @@ QToolButton#bouton, QToolButton#plus { color: #D7DAE2; font-size: 17px; padding:
 QToolButton#bouton:hover, QToolButton#plus:hover, QToolButton#bouclier:hover { background: #2B303A; }
 QToolButton#bouton:disabled { color: #5B606C; }
 QToolButton#bouton::menu-indicator { image: none; width: 0; }
+QToolButton#maj { color: #8A8F9C; font-size: 15px; padding: 3px 8px; border-radius: 6px; }
+QToolButton#maj:hover { background: #2B303A; color: #D7DAE2; }
+QToolButton#maj[dispo="true"] { color: #2A1A00; background: #F5A623; font-size: 13px; font-weight: 600;
+                                padding: 4px 12px; border-radius: 12px; }
+QToolButton#maj[dispo="true"]:hover { background: #FFBC45; }
+QToolButton#maj[dispo="encours"] { color: #F5A623; font-size: 13px; padding: 4px 10px; }
 QToolButton#bouclier { color: #8EC9F2; font-size: 13px; padding: 4px 9px; border-radius: 6px; }
 QToolButton#traduire { color: #10283D; background: #5AA9E6; font-size: 13px; font-weight: 600;
                        padding: 4px 12px; border-radius: 12px; }
@@ -1393,6 +1526,7 @@ def main():
     win.show()
     code = app.exec()
     server.close()
+    restart = win.restart_urls
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)  # pages d'abord…
     win.deleteLater()
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)  # …puis profils
@@ -1400,4 +1534,7 @@ def main():
     if clear:
         shutil.rmtree(PROFILE_DIR, ignore_errors=True)
         shutil.rmtree(os.path.join(CACHE_DIR, "cache"), ignore_errors=True)
+    if restart is not None:
+        # Redémarrage après mise à jour : le nouveau processus charge le moteur à jour.
+        os.execv(sys.executable, [sys.executable, "-m", "vigie", *restart])
     return code

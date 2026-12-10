@@ -39,11 +39,16 @@ aussi. Le bouton **Original** rétablit le texte d'origine.
 Vigie apparaît ensuite dans le menu des applications. Il est aussi possible de le lancer
 directement avec `./lancer-vigie [adresse]`.
 
-## Mises à jour de sécurité
+## Mises à jour
 
-Le moteur web (Chromium, via Qt WebEngine) reçoit régulièrement des correctifs de sécurité.
-Relancez `./installer.sh` environ une fois par mois : il met le moteur à jour sans toucher à vos
-réglages ni à vos données.
+Le bouton **⬆** de la barre d'outils reste gris quand tout est à jour. Il devient **orange**
+(« Mise à jour ») quand il y a quelque chose à installer : nouvelle version de Vigie, correctifs de
+sécurité du moteur web (Chromium) ou de la traduction, liste de blocage de plus d'une semaine.
+Un clic installe le tout, puis Vigie propose de redémarrer en rouvrant vos onglets.
+
+La vérification se fait une fois par jour au plus (désactivable dans le menu). Elle interroge
+pypi.org, le dépôt officiel des composants Python, et le dépôt GitHub de Vigie. Rien n'est
+installé sans votre clic.
 
 ## Raccourcis
 
