@@ -25,10 +25,11 @@ from PySide6.QtWebEngineCore import (QWebEngineCertificateError, QWebEngineConte
                                      QWebEngineUrlSchemeHandler, qWebEngineChromiumVersion)
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                               QMainWindow, QMenu, QMessageBox, QProgressDialog, QTabWidget,
+                               QMainWindow, QMenu, QMessageBox, QProgressDialog,
                                QToolButton, QVBoxLayout, QWidget)
 
 from . import blocage, compat, import_onglets, miseajour, motsdepasse, traduction
+from .barre_onglets import Onglets
 from .fenetre_import import FenetreImport
 from .fenetres_mdp import BandeauMdp, ListeMotsDePasse, Question
 from .reglages import CACHE_DIR, CONFIG_DIR, DATA_DIR, DNS_SERVERS, PROFILE_DIR, Settings
@@ -400,15 +401,10 @@ class MainWindow(QMainWindow):
         self.bandeau_mdp.reponse.connect(self._on_password_answer)
         lay.addWidget(self.bandeau_mdp)
 
-        self.tabs = QTabWidget(documentMode=True, tabsClosable=True, movable=True)
-        self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideRight)
-        self.tabs.tabBar().setExpanding(False)
+        self.tabs = Onglets()
         self.tabs.tabCloseRequested.connect(lambda i: self.close_tab(self.tabs.widget(i)))
         self.tabs.currentChanged.connect(self._on_current_changed)
-        plus = QToolButton(text="+", toolTip="Nouvel onglet (Ctrl+T)", autoRaise=True)
-        plus.setObjectName("plus")
-        plus.clicked.connect(lambda: self.new_tab(QUrl(HOME)))
-        self.tabs.setCornerWidget(plus, Qt.Corner.TopRightCorner)
+        self.tabs.plus.clicked.connect(lambda: self.new_tab(QUrl(HOME)))
         self.tabs.tabBar().tabBarClicked.connect(lambda i: None)
         self.tabs.tabBar().installEventFilter(self)
         lay.addWidget(self.tabs, 1)
@@ -1692,6 +1688,11 @@ QLineEdit#adresse { background: transparent; border: none; color: #E6E8EE; paddi
                     font-size: 14px; selection-background-color: #5AA9E6; }
 QLabel#cadenas { color: #8FD18F; }
 QToolButton#bouton, QToolButton#plus { color: #D7DAE2; font-size: 17px; padding: 3px 9px; border-radius: 6px; }
+QToolButton#fleche { color: #D7DAE2; font-size: 17px; padding: 3px 6px; border-radius: 6px; }
+QToolButton#fleche:disabled { color: #4A4F5C; }
+QToolButton#fleche:hover { background: #2B303A; }
+QTabBar QToolButton#ScrollLeftButton, QTabBar QToolButton#ScrollRightButton { width: 0px; max-width: 0px; border: none; }
+QTabBar::scroller { width: 0px; }
 QToolButton#bouton:hover, QToolButton#plus:hover, QToolButton#bouclier:hover { background: #2B303A; }
 QToolButton#bouton:disabled { color: #5B606C; }
 QToolButton#bouton::menu-indicator { image: none; width: 0; }
@@ -1706,8 +1707,8 @@ QToolButton#traduire { color: #10283D; background: #5AA9E6; font-size: 13px; fon
                        padding: 4px 12px; border-radius: 12px; }
 QTabWidget::pane { border: none; }
 QTabBar { background: #1B1E24; }
-QTabBar::tab { background: #23262E; color: #BFC3CD; padding: 6px 10px; margin: 0 1px; min-width: 120px;
-               max-width: 220px; border-top-left-radius: 8px; border-top-right-radius: 8px; }
+QTabBar::tab { background: #23262E; color: #BFC3CD; padding: 6px 10px; margin: 0 1px;
+               border-top-left-radius: 8px; border-top-right-radius: 8px; }
 QTabBar::tab:selected { background: #2F343F; color: #FFFFFF; }
 QTabBar::tab:hover:!selected { background: #2A2E37; }
 QStatusBar { background: #1B1E24; color: #A9AEB9; }

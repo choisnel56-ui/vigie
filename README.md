@@ -26,6 +26,8 @@ Sur une page en anglais : le bouton **Traduire** apparaît, et le bouclier compt
 - **Fenêtres surgissantes bloquées.** Micro, caméra, position et notifications sont toujours
   demandés. L'accès aux polices de l'ordinateur, qui sert au pistage, est toujours refusé.
 - **Onglets privés** (Ctrl+Maj+N) : rien n'est écrit sur le disque.
+- **Tous les onglets visibles** : ils rétrécissent quand la fenêtre est étroite ; s'il y en a trop,
+  des flèches ‹ et › de part et d'autre de la barre les font défiler.
 - **Effacement des données à la fermeture**, en option.
 - **Mots de passe retenus seulement si vous le demandez** (question posée une fois, au premier
   lancement). Ils sont chiffrés et liés à votre session : sous Windows par le système (DPAPI),

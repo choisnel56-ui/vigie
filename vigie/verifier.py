@@ -110,6 +110,7 @@ def _run(check):
           and "vigieMdp" in N._read("scripts", "motsdepasse.js"))
     ok, raison = w.coffre.disponible()
     check("Rangement chiffré des mots de passe", ok or os.name != "nt", w.coffre.description if ok else raison)
+    check("Barre d'onglets : tout tient, sinon flèches", *_essai_onglets(pump))
     for name in ("traduction.js", "youtube-adblock.js"):
         check(f"Script {name}", len(N._read("scripts", name)) > 100)
 
@@ -125,3 +126,27 @@ def _run(check):
     check("Bac à sable du moteur non désactivé", sandbox)
     w.close()
     pump(1)
+
+
+def _essai_onglets(pump):
+    """12 onglets dans 900 pixels : tous visibles, sans flèches ; 40 dans 600 : flèches."""
+    from PySide6.QtWidgets import QWidget
+    from .barre_onglets import Onglets
+    o = Onglets()
+    try:
+        for i in range(12):
+            o.addTab(QWidget(), f"Onglet {i}")
+        o.resize(900, 200)
+        o.show()
+        pump(0.3)
+        bar = o.tabBar()
+        tient = all(bar.tabRect(i).right() <= bar.width() for i in range(o.count())) and not o.gauche.isVisible()
+        for i in range(28):
+            o.addTab(QWidget(), f"Onglet {i + 12}")
+        o.resize(600, 200)
+        pump(0.3)
+        fleches = o.gauche.isVisible() and o.droite.isVisible()
+        return tient and fleches, f"{bar.tabRect(0).width()} pixels par onglet à 600 pixels"
+    finally:
+        o.close()
+        o.deleteLater()
