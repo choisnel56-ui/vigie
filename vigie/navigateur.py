@@ -11,11 +11,12 @@ import time
 import urllib.parse
 
 from PySide6.QtCore import (QBuffer, QByteArray, QCryptographicHash, QEvent, QLibraryInfo, QLocale,
-                            QObject, QStandardPaths, Qt, QTimer, QTranslator, QUrl,
-                            Signal)
+                            QFile, QIODevice, QObject, QStandardPaths, Qt, QTimer, QTranslator, QUrl,
+                            Signal, Slot)
 from PySide6.QtGui import (QActionGroup, QColor, QDesktopServices, QIcon,
                            QKeySequence, QPalette, QShortcut)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import (QWebEngineCertificateError, QWebEngineContextMenuRequest,
                                      QWebEngineDownloadRequest, QWebEngineGlobalSettings,
                                      QWebEngineLoadingInfo, QWebEnginePage, QWebEnginePermission,
@@ -27,8 +28,9 @@ from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QInputDialog,
                                QMainWindow, QMenu, QMessageBox, QProgressDialog, QTabWidget,
                                QToolButton, QVBoxLayout, QWidget)
 
-from . import blocage, compat, import_onglets, miseajour, traduction
+from . import blocage, compat, import_onglets, miseajour, motsdepasse, traduction
 from .fenetre_import import FenetreImport
+from .fenetres_mdp import BandeauMdp, ListeMotsDePasse, Question
 from .reglages import CACHE_DIR, CONFIG_DIR, DATA_DIR, DNS_SERVERS, PROFILE_DIR, Settings
 
 from . import __version__ as VERSION
@@ -84,6 +86,13 @@ APP_WORLD = QWebEngineScript.ScriptWorldId.ApplicationWorld  # isolé des script
 def _read(*parts):
     with open(os.path.join(PKG, *parts), encoding="utf-8") as fh:
         return fh.read()
+
+
+def _qwebchannel_js():
+    f = QFile(":/qtwebchannel/qwebchannel.js")
+    if not f.open(QIODevice.OpenModeFlag.ReadOnly):
+        return ""
+    return bytes(f.readAll()).decode("utf-8")
 
 
 def resource(*parts):
@@ -165,6 +174,30 @@ class Page(QWebEnginePage):
         pass
 
 
+class PontMdp(QObject):
+    """Pont entre le script des mots de passe (monde JavaScript isolé) et Vigie.
+    Le site concerné est toujours déduit de l'adresse de l'onglet, jamais de ce que dit la page."""
+
+    def __init__(self, tab):
+        super().__init__(tab)
+        self.tab = tab
+        self.identifiant_attente = None    # (origine, identifiant) d'une connexion en deux étapes
+
+    @Slot(str, str)
+    def soumis(self, utilisateur, mot_de_passe):
+        self.tab.win.on_password_submitted(self.tab, utilisateur, mot_de_passe)
+
+    @Slot(str)
+    def identifiant(self, valeur):
+        o = motsdepasse.origine(self.tab.url().toString())
+        if o and valeur:
+            self.identifiant_attente = (o, valeur[:200])
+
+    @Slot(result="QVariantMap")
+    def demander(self):
+        return self.tab.win.password_for(self.tab)
+
+
 class Tab(QWebEngineView):
     def __init__(self, win, private):
         super().__init__()
@@ -180,6 +213,12 @@ class Tab(QWebEngineView):
         self.auto_translate_host = None
         self.tr_gen = 0
         self.closed = False
+        self.pont_mdp = None
+        if not private:   # jamais de mot de passe dans un onglet privé
+            self.pont_mdp = PontMdp(self)
+            self.canal = QWebChannel(self.page())
+            self.canal.registerObject("vigieMdp", self.pont_mdp)
+            self.page().setWebChannel(self.canal, int(APP_WORLD.value))
 
     def contextMenuEvent(self, event):
         self.win.context_menu(self, event)
@@ -216,6 +255,8 @@ class MainWindow(QMainWindow):
         self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         self._exit_cleanup_done = False
         self._import_open = False
+        self.coffre = motsdepasse.Coffre()
+        self.mdp_attente = None    # (onglet, origine, identifiant, mot de passe) en attente de réponse
 
         blocage.load()
         self.scheme_handler = InternalPages(self)
@@ -238,7 +279,8 @@ class MainWindow(QMainWindow):
         if self.settings.check_updates and \
                 time.time() - self.settings.last_update_check > miseajour.CHECK_INTERVAL:
             QTimer.singleShot(15000, lambda: self.check_updates(manual=False))
-        QTimer.singleShot(700, self._startup_questions)
+        self.ask_startup_questions = True      # désactivé par l'autotest
+        QTimer.singleShot(700, lambda: self.ask_startup_questions and self._startup_questions())
 
     # ---- profils ----------------------------------------------------------
     def _make_profile(self, private):
@@ -275,8 +317,17 @@ class MainWindow(QMainWindow):
 
     def _install_scripts(self, profile):
         scripts = profile.scripts()
-        for old in scripts.find("vigie-gpc") + scripts.find("vigie-youtube") + scripts.find("vigie-google"):
+        for old in (scripts.find("vigie-gpc") + scripts.find("vigie-youtube") + scripts.find("vigie-google")
+                    + scripts.find("vigie-mdp")):
             scripts.remove(old)
+        if self.settings.remember_passwords and not profile.isOffTheRecord():
+            sc = QWebEngineScript()
+            sc.setName("vigie-mdp")
+            sc.setSourceCode(_qwebchannel_js() + "\n" + _read("scripts", "motsdepasse.js"))
+            sc.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
+            sc.setWorldId(APP_WORLD)          # isolé des scripts du site
+            sc.setRunsOnSubFrames(False)      # page principale seulement
+            scripts.insert(sc)
         defs = [("vigie-google", compat.firefox_script())]   # connexion Google (voir compat.py)
         if self.settings.send_gpc:
             defs.append(("vigie-gpc", GPC_SCRIPT))
@@ -345,6 +396,9 @@ class MainWindow(QMainWindow):
         self.b_menu.setMenu(self._build_menu())
         row.addWidget(self.b_menu)
         lay.addWidget(bar)
+        self.bandeau_mdp = BandeauMdp()
+        self.bandeau_mdp.reponse.connect(self._on_password_answer)
+        lay.addWidget(self.bandeau_mdp)
 
         self.tabs = QTabWidget(documentMode=True, tabsClosable=True, movable=True)
         self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideRight)
@@ -484,6 +538,8 @@ class MainWindow(QMainWindow):
 
         toggle("Proposer la traduction en français", "offer_translation", self._refresh_translate_button)
         toggle("Effacer les données à la fermeture", "clear_data_on_exit")
+        toggle("Retenir les mots de passe", "remember_passwords", self._on_remember_passwords_changed)
+        act(m, "Mots de passe enregistrés…", self.show_passwords)
         toggle("Proposer d'importer les onglets d'un autre navigateur à chaque ouverture",
                "offer_tab_import_every_startup")
         m.addSeparator()
@@ -582,6 +638,9 @@ class MainWindow(QMainWindow):
             self.closed_tabs.append(tab.url())
             self.closed_tabs = self.closed_tabs[-20:]
         tab.closed = True
+        if self.mdp_attente and self.mdp_attente[0] is tab:
+            self.mdp_attente = None
+            self.bandeau_mdp.hide()
         self.tabs.removeTab(idx)
         tab.page().setUrlRequestInterceptor(None)
         tab.deleteLater()
@@ -621,6 +680,7 @@ class MainWindow(QMainWindow):
             self._on_title(tab, tab.title())
         self._update_chrome()
         self._close_find()
+        self._sync_password_bar()
 
     def eventFilter(self, obj, event):
         # Clic du milieu sur un onglet : fermeture
@@ -1363,7 +1423,9 @@ class MainWindow(QMainWindow):
             f"DNS chiffré : {'via ' + S.dns_label() + ', sans repli' if S.secure_dns else 'désactivé (DNS du système)'}",
             "Fenêtres surgissantes : bloquées",
             "WebRTC : l'adresse IP locale n'est pas révélée",
-            "Mots de passe et formulaires : jamais enregistrés",
+            "Mots de passe : " + (f"retenus, {self.coffre.description}"
+                                  if S.remember_passwords else "jamais enregistrés"),
+            "Formulaires (adresses, cartes…) : jamais enregistrés",
             f"Traduction : {'sur votre ordinateur' if S.offer_translation else 'désactivée'}"
             f"{'' if traduction.model_installed() else ' (modèle pas encore téléchargé)'}",
             f"Effacement à la fermeture : {on(S.clear_data_on_exit)}",
@@ -1411,7 +1473,121 @@ class MainWindow(QMainWindow):
 
     # ---- questions du premier lancement -------------------------------------
     def _startup_questions(self):
+        self._ask_remember_passwords_once()
         self._offer_tab_import_at_startup()
+
+    # ---- mots de passe ----------------------------------------------------
+    def _ask_remember_passwords_once(self):
+        """Au premier lancement : demande une seule fois s'il faut retenir les mots de passe."""
+        S = self.settings
+        if S.password_question_asked:
+            return
+        S.password_question_asked = True
+        if S.remember_passwords or not self.coffre.disponible()[0]:
+            S.save()
+            return
+        dlg = Question(
+            self, "Mots de passe", "Voulez-vous que Vigie retienne vos mots de passe ?",
+            ["Quand vous vous connectez à un site, Vigie propose d'enregistrer le mot de passe.",
+             "À la visite suivante, l'identifiant et le mot de passe sont remplis tout seuls.",
+             f"Ils sont rangés {self.coffre.description}, jamais en clair, et jamais enregistrés "
+             "dans un onglet privé."],
+            "Vous pourrez changer d'avis à tout moment dans le menu ☰ → « Retenir les mots de passe ».",
+            "Oui, les retenir", "Non merci")
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.toggles["remember_passwords"].setChecked(True)   # enregistre le réglage et installe le script
+        S.save()
+
+    def _passwords_active(self):
+        return self.settings.remember_passwords and self.coffre.disponible()[0]
+
+    def _on_remember_passwords_changed(self):
+        if self.settings.remember_passwords:
+            ok, raison = self.coffre.disponible()
+            if not ok:
+                QMessageBox.warning(self, APP, "Vigie ne peut pas retenir les mots de passe : "
+                                    f"{raison}.\n\nVigie n'enregistre jamais de mot de passe en clair.")
+                self.toggles["remember_passwords"].setChecked(False)
+                return
+        else:
+            self.mdp_attente = None
+            self.bandeau_mdp.hide()
+        self._install_scripts(self.profile)
+        for i in range(self.tabs.count()):     # pour que la page actuelle en profite tout de suite
+            t = self.tabs.widget(i)
+            if not t.private and is_web(t.url()) and self.settings.remember_passwords and t is self._cur():
+                t.reload()
+
+    def password_for(self, tab):
+        if tab.private or tab.closed or not self._passwords_active():
+            return {}
+        o = motsdepasse.origine(tab.url().toString())
+        if not o or o in self.settings.password_never_sites:
+            return {}
+        try:
+            res = self.coffre.chercher(o)
+        except Exception:
+            return {}
+        if not res:
+            return {}
+        return {"utilisateur": res[0].get("utilisateur", ""), "mot_de_passe": res[0].get("mot_de_passe", "")}
+
+    def on_password_submitted(self, tab, utilisateur, mdp):
+        if tab.private or tab.closed or not mdp or len(mdp) > 1000 or not self._passwords_active():
+            return
+        o = motsdepasse.origine(tab.url().toString())
+        if not o or o in self.settings.password_never_sites:
+            return
+        utilisateur = (utilisateur or "")[:200]
+        attente = tab.pont_mdp.identifiant_attente if tab.pont_mdp else None
+        if not utilisateur and attente and attente[0] == o:
+            utilisateur = attente[1]
+        try:
+            existant = self.coffre.existant(o, utilisateur)
+        except Exception:
+            self.status.showMessage("Le coffre des mots de passe est illisible.", 6000)
+            return
+        if existant and existant.get("mot_de_passe") == mdp:
+            try:
+                self.coffre.marquer_utilise(o, utilisateur)
+            except Exception:
+                pass
+            return
+        self.mdp_attente = (tab, o, utilisateur, mdp, existant is not None)
+        self._sync_password_bar()
+
+    def _sync_password_bar(self):
+        a = self.mdp_attente
+        if a and a[0] is self._cur():
+            self.bandeau_mdp.montrer(a[1], a[2], a[4])
+        else:
+            self.bandeau_mdp.hide()
+
+    def _on_password_answer(self, reponse):
+        a, self.mdp_attente = self.mdp_attente, None
+        self.bandeau_mdp.hide()
+        if not a:
+            return
+        _tab, o, utilisateur, mdp, _maj = a
+        if reponse == "enregistrer":
+            try:
+                self.coffre.enregistrer(o, utilisateur, mdp)
+                self.status.showMessage(f"Mot de passe enregistré pour {motsdepasse.nom_site(o)}.", 5000)
+            except Exception as e:
+                QMessageBox.warning(self, APP, f"Le mot de passe n'a pas pu être enregistré ({e}).")
+        elif reponse == "jamais":
+            self.settings.password_never_sites.append(o)
+            self.settings.save()
+
+    def show_passwords(self):
+        ok, raison = self.coffre.disponible()
+        if not ok:
+            QMessageBox.information(self, APP, f"Les mots de passe ne sont pas disponibles : {raison}.")
+            return
+        try:
+            ListeMotsDePasse(self, self.coffre).exec()
+        except Exception as e:
+            QMessageBox.warning(self, APP, f"Le coffre des mots de passe n'a pas pu être lu ({e}).")
 
     # ---- import des onglets d'un autre navigateur ---------------------------
     def _offer_tab_import_at_startup(self):

@@ -62,6 +62,10 @@ class Settings:
     tab_import_first_run_done: bool = False
     offer_tab_import_every_startup: bool = False
     tab_import_seen_sites: list = field(default_factory=list)   # empreintes hachées, pas d'adresses
+    # Mots de passe : retenus seulement si l'utilisateur l'a demandé (question au premier lancement).
+    remember_passwords: bool = False
+    password_question_asked: bool = False
+    password_never_sites: list = field(default_factory=list)    # « Jamais pour ce site »
 
     @classmethod
     def load(cls):

@@ -63,6 +63,7 @@ def _run(check):
     check("DNS chiffré accepté par le moteur", QWebEngineGlobalSettings.setDnsMode(mode), settings.dns_url())
 
     w = N.MainWindow([])
+    w.ask_startup_questions = False    # pas de fenêtre de question pendant l'autotest
     w.show()
 
     def pump(sec, until=None):
@@ -98,6 +99,17 @@ def _run(check):
         check("Moteur de traduction présent", False, exc)
     check("Détection de l'anglais", traduction.looks_english("en", "This is a simple page written in English "
                                                               "for everyone who wants to read it today."))
+    try:
+        from . import import_onglets
+        sources = import_onglets.trouver_tout()
+        check("Lecture des onglets des autres navigateurs", True,
+              ", ".join(f"{s.nom} : {len(s.onglets)}" for s in sources) or "aucun navigateur trouvé")
+    except Exception as exc:
+        check("Lecture des onglets des autres navigateurs", False, exc)
+    check("Script des mots de passe (pont isolé)", "QWebChannel" in N._qwebchannel_js()
+          and "vigieMdp" in N._read("scripts", "motsdepasse.js"))
+    ok, raison = w.coffre.disponible()
+    check("Rangement chiffré des mots de passe", ok or os.name != "nt", w.coffre.description if ok else raison)
     for name in ("traduction.js", "youtube-adblock.js"):
         check(f"Script {name}", len(N._read("scripts", name)) > 100)
 

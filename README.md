@@ -27,7 +27,21 @@ Sur une page en anglais : le bouton **Traduire** apparaît, et le bouclier compt
   demandés. L'accès aux polices de l'ordinateur, qui sert au pistage, est toujours refusé.
 - **Onglets privés** (Ctrl+Maj+N) : rien n'est écrit sur le disque.
 - **Effacement des données à la fermeture**, en option.
+- **Mots de passe retenus seulement si vous le demandez** (question posée une fois, au premier
+  lancement). Ils sont chiffrés et liés à votre session : sous Windows par le système (DPAPI),
+  sous Linux dans le trousseau du bureau (GNOME Keyring, KWallet…). Sans trousseau, Vigie n'en
+  enregistre aucun : jamais de mot de passe en clair. Jamais dans un onglet privé, seulement sur
+  les sites en HTTPS, et l'effacement à la fermeture ne les touche pas. Menu ☰ → « Mots de passe
+  enregistrés… » pour les voir et les supprimer.
 - **Identité banale** : Vigie se présente comme un Chrome ordinaire sous Linux.
+
+## Reprendre ses onglets
+
+Au premier lancement, Vigie propose d'ouvrir les onglets de Chrome, Chromium, Brave, Edge ou
+Firefox (ceux ouverts en ce moment, ou à leur dernière fermeture). Les onglets déjà ouverts et les
+doublons sont proposés décochés. Rien n'est envoyé sur internet : Vigie lit seulement les fichiers
+de session de ces navigateurs sur l'ordinateur. Par la suite : menu ☰ → « Importer les onglets
+d'un autre navigateur… », ou l'option pour le reproposer à chaque ouverture.
 
 ## Traduction sur l'ordinateur
 
