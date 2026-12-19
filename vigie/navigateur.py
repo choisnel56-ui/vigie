@@ -23,11 +23,12 @@ from PySide6.QtWebEngineCore import (QWebEngineCertificateError, QWebEngineConte
                                      QWebEngineUrlRequestJob, QWebEngineUrlScheme,
                                      QWebEngineUrlSchemeHandler, qWebEngineChromiumVersion)
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QMainWindow, QMenu, QMessageBox, QProgressDialog, QTabWidget,
                                QToolButton, QVBoxLayout, QWidget)
 
-from . import blocage, compat, miseajour, traduction
+from . import blocage, compat, import_onglets, miseajour, traduction
+from .fenetre_import import FenetreImport
 from .reglages import CACHE_DIR, CONFIG_DIR, DATA_DIR, DNS_SERVERS, PROFILE_DIR, Settings
 
 from . import __version__ as VERSION
@@ -214,6 +215,7 @@ class MainWindow(QMainWindow):
         self.translator = traduction.Translator()
         self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         self._exit_cleanup_done = False
+        self._import_open = False
 
         blocage.load()
         self.scheme_handler = InternalPages(self)
@@ -236,6 +238,7 @@ class MainWindow(QMainWindow):
         if self.settings.check_updates and \
                 time.time() - self.settings.last_update_check > miseajour.CHECK_INTERVAL:
             QTimer.singleShot(15000, lambda: self.check_updates(manual=False))
+        QTimer.singleShot(700, self._startup_questions)
 
     # ---- profils ----------------------------------------------------------
     def _make_profile(self, private):
@@ -425,6 +428,7 @@ class MainWindow(QMainWindow):
         act(m, "Nouvel onglet", lambda: self.new_tab(QUrl(HOME)), "Ctrl+T")
         act(m, "Nouvel onglet privé", lambda: self.new_tab(QUrl(HOME), private=True), "Ctrl+Shift+N")
         act(m, "Rouvrir l'onglet fermé", self.reopen_closed_tab, "Ctrl+Shift+T")
+        act(m, "Importer les onglets d'un autre navigateur…", lambda: self.import_tabs())
         self.startup_menu = m.addMenu("Pages de démarrage")
         self.startup_menu.aboutToShow.connect(self._fill_startup_menu)
         m.addSeparator()
@@ -480,6 +484,8 @@ class MainWindow(QMainWindow):
 
         toggle("Proposer la traduction en français", "offer_translation", self._refresh_translate_button)
         toggle("Effacer les données à la fermeture", "clear_data_on_exit")
+        toggle("Proposer d'importer les onglets d'un autre navigateur à chaque ouverture",
+               "offer_tab_import_every_startup")
         m.addSeparator()
         act(m, "Mettre à jour Vigie…", self.on_update_button)
         toggle("Vérifier les mises à jour chaque jour", "check_updates")
@@ -1403,6 +1409,83 @@ class MainWindow(QMainWindow):
             m.addSeparator()
             m.addAction("(aucune : Vigie s'ouvre sur un nouvel onglet)").setEnabled(False)
 
+    # ---- questions du premier lancement -------------------------------------
+    def _startup_questions(self):
+        self._offer_tab_import_at_startup()
+
+    # ---- import des onglets d'un autre navigateur ---------------------------
+    def _offer_tab_import_at_startup(self):
+        """Au premier lancement : propose une seule fois les onglets de Chrome, Firefox…
+        Ensuite, seulement si l'option « à chaque ouverture » est activée et que de nouveaux sites y sont ouverts."""
+        S = self.settings
+        if not S.tab_import_first_run_done:
+            S.tab_import_first_run_done = True
+            S.save()
+            self.import_tabs(from_startup=True, first_run=True)
+        elif S.offer_tab_import_every_startup:
+            self.import_tabs(from_startup=True)
+
+    def import_tabs(self, from_startup=False, first_run=False):
+        if self._import_open:
+            return
+        try:
+            sources = import_onglets.trouver_tout()
+        except Exception:
+            sources = []
+        S = self.settings
+        keys = import_onglets.cles_sites(sources)
+        if from_startup and (not sources or (not first_run and keys <= set(S.tab_import_seen_sites))):
+            return
+        if sources:
+            S.tab_import_seen_sites += sorted(k for k in keys if k not in S.tab_import_seen_sites)
+            del S.tab_import_seen_sites[:-1000]
+            S.save()
+        if not sources:
+            QMessageBox.information(
+                self, f"{APP} — Importer des onglets",
+                "Aucun onglet trouvé dans Chrome, Chromium, Brave, Edge ni Firefox.\n\n"
+                "Vigie lit les onglets que ces navigateurs enregistrent sur cet ordinateur "
+                "(ceux ouverts en ce moment, ou à leur dernière fermeture).")
+            return
+        # Onglets déjà ouverts (y compris les pages de démarrage) : proposés décochés.
+        already = [self.tabs.widget(i).url().toString() for i in range(self.tabs.count())
+                   if not self.tabs.widget(i).private]
+        if from_startup:
+            already += S.startup_pages
+        dlg = FenetreImport(self, sources, from_startup, first_run, S.offer_tab_import_every_startup, already)
+        self._import_open = True
+        try:
+            ok = dlg.exec() == QDialog.DialogCode.Accepted
+        finally:
+            self._import_open = False
+        if dlg.a_chaque_ouverture != S.offer_tab_import_every_startup:
+            S.offer_tab_import_every_startup = dlg.a_chaque_ouverture
+            S.save()
+            if "offer_tab_import_every_startup" in self.toggles:
+                self.toggles["offer_tab_import_every_startup"].setChecked(dlg.a_chaque_ouverture)
+        if ok:
+            self._open_imported_tabs(dlg.selection)
+
+    def _open_imported_tabs(self, tabs):
+        if not tabs:
+            return
+        # Un nouvel onglet vide laissé seul est remplacé par les onglets importés.
+        blank = None
+        if self.tabs.count() == 1:
+            t = self.tabs.widget(0)
+            if not t.private and t.url().toString() in ("", HOME):
+                blank = t
+        if self.tabs.count():
+            self.tabs.setCurrentIndex(self.tabs.count() - 1)
+        first = None
+        for o in tabs:
+            t = self.new_tab(QUrl(o.url))
+            first = first or t
+        self.tabs.setCurrentWidget(first)
+        if blank is not None:
+            self.close_tab(blank)
+        self.status.showMessage(f"{len(tabs)} onglet(s) importé(s).", 5000)
+
     # ---- fermeture --------------------------------------------------------
     def closeEvent(self, event):
         self.settings.save()
@@ -1482,11 +1565,13 @@ def _single_instance(urls, private):
     if os.name == "nt":
         # Windows : canal nommé propre à la session, réservé à l'utilisateur (UserAccessOption).
         name = "vigie-" + re.sub(r"\W", "_", os.environ.get("USERNAME", "utilisateur"))
+        if os.environ.get("VIGIE_DOSSIER_TEST"):
+            name += "-essai"
     else:
         runtime = os.environ.get("XDG_RUNTIME_DIR")
         if not runtime or not os.path.isdir(runtime) or os.stat(runtime).st_uid != os.getuid():
             runtime = DATA_DIR
-        name = os.path.join(runtime, "vigie.sock")
+        name = os.path.join(runtime, "vigie-essai.sock" if os.environ.get("VIGIE_DOSSIER_TEST") else "vigie.sock")
     sock = QLocalSocket()
     sock.connectToServer(name)
     if sock.waitForConnected(300):
