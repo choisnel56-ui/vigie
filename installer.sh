@@ -4,6 +4,12 @@ set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
 echo "→ Environnement Python (environ 400 Mo, une seule fois)…"
+if ! python3 -c "import ensurepip" 2>/dev/null; then
+  echo "✗ Il manque le module Python « venv »."
+  echo "  Sous Debian ou Ubuntu, installez-le puis relancez ./installer.sh :"
+  echo "    sudo apt install python3-venv"
+  exit 1
+fi
 python3 -m venv "$DIR/.venv"
 "$DIR/.venv/bin/pip" install --quiet --upgrade pip
 "$DIR/.venv/bin/pip" install --quiet --upgrade -r "$DIR/requirements.txt"

@@ -30,7 +30,7 @@ QPushButton#accent:disabled { background: #34507A; color: #8A93A3; }
 class FenetreImport(QDialog):
     def __init__(self, parent, sources, au_demarrage, premier_lancement, a_chaque_ouverture, deja_ouverts):
         super().__init__(parent)
-        self.setWindowTitle("Vigie — Importer des onglets")
+        self.setWindowTitle("Importer des onglets")
         self.setStyleSheet(STYLE)
         self.resize(720, 560)
         self.selection = []

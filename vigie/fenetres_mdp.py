@@ -16,7 +16,7 @@ class Question(QDialog):
 
     def __init__(self, parent, titre, question, details, note, oui, non):
         super().__init__(parent)
-        self.setWindowTitle(f"Vigie — {titre}")
+        self.setWindowTitle(titre)
         self.setStyleSheet(STYLE)
         self.setMinimumWidth(560)
         lay = QVBoxLayout(self)
@@ -59,7 +59,7 @@ class ListeMotsDePasse(QDialog):
     def __init__(self, parent, coffre):
         super().__init__(parent)
         self.coffre = coffre
-        self.setWindowTitle("Vigie — Mots de passe enregistrés")
+        self.setWindowTitle("Mots de passe enregistrés")
         self.setStyleSheet(STYLE)
         self.resize(620, 460)
         lay = QVBoxLayout(self)
